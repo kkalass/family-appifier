@@ -14,6 +14,8 @@ import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 open class WebViewActivity : AppCompatActivity() {
 
@@ -24,6 +26,7 @@ open class WebViewActivity : AppCompatActivity() {
     private var whitelist: List<String> = emptyList()
     private lateinit var webViewClient: WebViewClientImpl
     private lateinit var downloads: Downloads
+    private lateinit var webShare: WebShare
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,8 +100,20 @@ open class WebViewActivity : AppCompatActivity() {
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
 
+        // Sharing: the WebView has no Web Share API of its own
+        webShare = WebShare(this, webView)
+        // A page disables its share button as soon as it finds no navigator.share, so
+        // the shim has to be in place before the page's own scripts look for it. It is
+        // offered to every origin, because only whitelisted ones ever load here anyway.
+        val earlyScripts = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(webView, WebShare.PAGE_SCRIPT, setOf("*"))
+            emptyList()
+        } else {
+            listOf(WebShare.PAGE_SCRIPT)
+        }
+
         // Clients
-        webViewClient = WebViewClientImpl(this, whitelist)
+        webViewClient = WebViewClientImpl(this, whitelist, earlyScripts)
         webView.webViewClient = webViewClient
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
@@ -173,5 +188,9 @@ open class WebViewActivity : AppCompatActivity() {
         super.onPause()
         // Ensure cookies are flushed to persistent storage
         CookieManager.getInstance().flush()
+        // A share whose files are still being handed over will never be sent now. One
+        // that is already on its way to the chooser is unaffected - it is what paused
+        // this activity.
+        webShare.discardPending()
     }
 }

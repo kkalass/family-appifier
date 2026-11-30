@@ -2,6 +2,7 @@ package de.kalass.familyappifier.library
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -10,8 +11,19 @@ import android.widget.Toast
 
 class WebViewClientImpl(
     private val context: Context,
-    private val whitelist: List<String>
+    private val whitelist: List<String>,
+    /**
+     * Scripts a page needs before its own scripts run, for WebViews that cannot run
+     * one at document start - see WebViewActivity. Starting the page is the earliest
+     * moment left, which the page's scripts may already have reached.
+     */
+    private val earlyScripts: List<String> = emptyList()
 ) : WebViewClient() {
+
+    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+        super.onPageStarted(view, url, favicon)
+        earlyScripts.forEach { view.evaluateJavascript(it, null) }
+    }
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         if (isInternal(request.url)) {

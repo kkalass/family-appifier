@@ -18,6 +18,17 @@
             android:exported="false"
             android:theme="@style/Theme.FamilyAppifier">
         </activity>
+
+        <!-- Addresses the app a share is sent to may read the shared files at, see WebShare -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.familyappifier.shares"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/familyappifier_share_paths" />
+        </provider>
     </application>
 
 </manifest>

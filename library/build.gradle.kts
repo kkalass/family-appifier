@@ -38,4 +38,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
+    // Runs the Web Share shim before a page's own scripts, see WebShare
+    implementation(libs.androidx.webkit)
 }

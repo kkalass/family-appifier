@@ -451,7 +451,7 @@ private class LegacyTarget(
 
 private val UNSAFE_FILE_NAME_CHARACTERS = Regex("""[\\/:*?"<>|\p{Cntrl}]""")
 
-private fun safeFileName(name: String): String =
+internal fun safeFileName(name: String): String =
     name.replace(UNSAFE_FILE_NAME_CHARACTERS, "_").trim().trimStart('.').ifEmpty { "download" }
 
 /**
