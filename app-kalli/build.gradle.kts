@@ -12,8 +12,7 @@ android {
         applicationId = "de.kalass.kalliwrapper"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        // versionCode and versionName come from the root build file
     }
 
     buildTypes {

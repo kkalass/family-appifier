@@ -70,7 +70,15 @@ Compile and assemble the project debug APK:
 ./gradlew assembleDebug
 ```
 The resulting APK will be generated at:
-`app-immich/build/outputs/apk/debug/app-immich-debug.apk`
+`app-immich/build/outputs/apk/debug/app-immich-0.3.0-debug.apk`
+
+#### Versioning
+All apps share one version, set in [`gradle.properties`](gradle.properties):
+```properties
+appVersionName=0.3.0
+appVersionCode=4
+```
+They are thin shells over the same library, so a change to it changes all of them. Bump both for every build that gets installed on a device: the version names the APK file and is what Android's app info shows, so it is the only way to tell which build a device has.
 
 #### Release builds
 Release builds are minified and signed with your own key. Describe the key in a `keystore.properties` file in the project root - it is ignored by git, as it holds the passwords:
@@ -80,7 +88,7 @@ keyAlias=immich
 storePassword=...
 keyPassword=...
 ```
-Then build all apps with `./gradlew assembleRelease`; the APKs end up in `app-*/build/outputs/apk/release/`. Without `keystore.properties`, release builds stay unsigned and cannot be installed.
+Then build all apps with `./gradlew assembleRelease`; the APKs end up in `app-*/build/outputs/apk/release/` as `<module>-<version>-release.apk`. Without `keystore.properties`, release builds stay unsigned and cannot be installed.
 
 Android only installs an update signed with the same key as the installed app. Switching an app between debug and release builds therefore means uninstalling it first, which also clears its login - and so would losing the key, so keep a backup of it.
 
@@ -89,7 +97,7 @@ This applies to the whole device: an app exists only once, with one signature, a
 ### 5. Install on a Device
 For a regular, unsupervised user, connect the device via USB (with USB debugging enabled) and install directly:
 ```bash
-adb install app-immich/build/outputs/apk/debug/app-immich-debug.apk
+adb install app-immich/build/outputs/apk/debug/app-immich-0.3.0-debug.apk
 ```
 
 #### Installing on a Family Link child account
