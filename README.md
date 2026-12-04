@@ -71,13 +71,13 @@ Compile and assemble the project debug APK:
 ./gradlew assembleDebug
 ```
 The resulting APK will be generated at:
-`app-immich/build/outputs/apk/debug/app-immich-0.3.0-debug.apk`
+`app-immich/build/outputs/apk/debug/app-immich-0.4.0-debug.apk`
 
 #### Versioning
 All apps share one version, set in [`gradle.properties`](gradle.properties):
 ```properties
-appVersionName=0.3.0
-appVersionCode=4
+appVersionName=0.4.0
+appVersionCode=5
 ```
 They are thin shells over the same library, so a change to it changes all of them. Bump both for every build that gets installed on a device: the version names the APK file and is what Android's app info shows, so it is the only way to tell which build a device has.
 
@@ -98,7 +98,7 @@ This applies to the whole device: an app exists only once, with one signature, a
 ### 5. Install on a Device
 For a regular, unsupervised user, connect the device via USB (with USB debugging enabled) and install directly:
 ```bash
-adb install app-immich/build/outputs/apk/debug/app-immich-0.3.0-debug.apk
+adb install app-immich/build/outputs/apk/debug/app-immich-0.4.0-debug.apk
 ```
 
 #### Installing on a Family Link child account
