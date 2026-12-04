@@ -11,6 +11,7 @@ This project provides a secure, lightweight, and restricted Android WebView wrap
 * **Session Persistence**: Persistent cookie caching and DOM/Database storage configuration ensures login states are retained across app restarts.
 * **Downloads**: Files the site offers for download - including files a page generates itself as `blob:` or `data:` URLs, e.g. zip archives or exports, also when it opens them in a new window, and files a page posts a form for - are saved to the device's Downloads folder by the app itself, with the session cookies, and can be opened right away. Android's `DownloadManager` is not used: it downloads in a system process that neither trusts the app's custom certificates nor sees the page's `blob:` URLs.
 * **Sharing**: A page's share button works, although Android's WebView has no Web Share API: the app provides `navigator.share` and `navigator.canShare` itself and passes what they are given - text, links and files alike - to the system share sheet. Which apps that sheet then offers is again up to the device's own rules.
+* **Writing into a folder**: A page can let the user pick a folder and write files into it (`showDirectoryPicker`), although the WebView's own folder picker opens nothing. The app shows Android's document picker instead and writes through the Storage Access Framework, so the folder may be on an SD card or in another app's space. Only what an export needs is provided - folders and files are looked up and created, and a file is written from its start to its end; a page that asks for more is told so instead of being left waiting.
 * **External Intent Routing**: Anything that leaves the app is handed to the system: links to non-whitelisted sites (including `target="_blank"` ones) go to the browser, `tel:`, `mailto:` and custom intents to their respective apps. The device's own rules - Family Link policies, app time limits - then decide what actually happens, instead of the wrapper silently swallowing the link.
 * **Favicon Sync Script**: Automatically downloads your target site's favicon and converts/resizes it for all Android screen densities.
 
@@ -18,7 +19,7 @@ This project provides a secure, lightweight, and restricted Android WebView wrap
 
 ## Project Structure
 
-* **`library/`**: The core Android Library module containing `WebViewActivity`, `WebViewClientImpl`, `Downloads`, `WebShare`, default themes, layout, and logic.
+* **`library/`**: The core Android Library module containing `WebViewActivity`, `WebViewClientImpl`, `Downloads`, `WebShare`, `FileSystem`, default themes, layout, and logic.
 * **`app-immich/`**: An example shell module configuring a wrapper for the Immich home photo/video server.
 
 ---

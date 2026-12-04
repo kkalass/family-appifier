@@ -27,6 +27,7 @@ open class WebViewActivity : AppCompatActivity() {
     private lateinit var webViewClient: WebViewClientImpl
     private lateinit var downloads: Downloads
     private lateinit var webShare: WebShare
+    private lateinit var fileSystem: FileSystem
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,14 +103,18 @@ open class WebViewActivity : AppCompatActivity() {
 
         // Sharing: the WebView has no Web Share API of its own
         webShare = WebShare(this, webView)
-        // A page disables its share button as soon as it finds no navigator.share, so
-        // the shim has to be in place before the page's own scripts look for it. It is
-        // offered to every origin, because only whitelisted ones ever load here anyway.
+        // Writing into a folder: the WebView's own folder picker opens nothing
+        fileSystem = FileSystem(this, webView)
+        // A page disables its share button as soon as it finds no navigator.share, and
+        // asks as early whether it can write into a folder, so both shims have to be in
+        // place before the page's own scripts look for them. They are offered to every
+        // origin, because only whitelisted ones ever load here anyway.
+        val shims = listOf(WebShare.PAGE_SCRIPT, FileSystem.PAGE_SCRIPT)
         val earlyScripts = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(webView, WebShare.PAGE_SCRIPT, setOf("*"))
+            shims.forEach { WebViewCompat.addDocumentStartJavaScript(webView, it, setOf("*")) }
             emptyList()
         } else {
-            listOf(WebShare.PAGE_SCRIPT)
+            shims
         }
 
         // Clients
@@ -192,5 +197,12 @@ open class WebViewActivity : AppCompatActivity() {
         // that is already on its way to the chooser is unaffected - it is what paused
         // this activity.
         webShare.discardPending()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // The page is gone, so nothing will finish the files it was writing. What was
+        // written stays in the folder the user chose.
+        fileSystem.release()
     }
 }
