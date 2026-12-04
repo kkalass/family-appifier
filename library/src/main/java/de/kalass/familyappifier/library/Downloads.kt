@@ -44,6 +44,13 @@ import java.util.concurrent.Executors
  * CAs of self-hosted servers, and it can't reach blob: URLs, which only exist inside
  * the page. So the app fetches web URLs itself, and the page hands over the content
  * of blob: and data: URLs through a JavaScript bridge.
+ *
+ * A download is announced to the app as an address and nothing else - the request the
+ * page made for it is gone. Where that request was a posted form, asking again with a
+ * GET gets a 405 from every server that only takes the POST, so [PAGE_SCRIPT] keeps the
+ * body of each posted form and the app makes the same request again. The WebView drops
+ * its own answer the moment it sees a download in it, so the server is asked twice -
+ * once for the headers that said so, and once for the file.
  */
 class Downloads(
     private val activity: AppCompatActivity,
@@ -78,11 +85,14 @@ class Downloads(
         contentLength: Long
     ) {
         withStoragePermission {
-            // Only the page knows the file name its download link suggests
-            webView.evaluateJavascript("$PAGE_SCRIPT;$HELPER.suggestedName(${JSONObject.quote(url)})") { result ->
-                val suggestedName = runCatching { JSONTokener(result).nextValue() as? String }.getOrNull()
+            // Only the page knows the file name its download link suggests, and the body of
+            // the form it posted for this file
+            webView.evaluateJavascript("$PAGE_SCRIPT;$HELPER.download(${JSONObject.quote(url)})") { result ->
+                val about = runCatching { JSONTokener(result).nextValue() as? JSONObject }.getOrNull()
+                val suggestedName = about?.optString("name")?.ifEmpty { null }
+                val posted = about?.optJSONObject("post")?.let { Post(it.optString("body"), it.optString("type")) }
                 when (Uri.parse(url).scheme?.lowercase()) {
-                    "http", "https" -> fetch(url, userAgent, contentDisposition, mimetype, suggestedName)
+                    "http", "https" -> fetch(url, userAgent, contentDisposition, mimetype, suggestedName, posted)
                     "blob", "data" -> fetchFromPage(url, contentDisposition, mimetype, suggestedName)
                     else -> toast("Download failed: unsupported address")
                 }
@@ -110,19 +120,30 @@ class Downloads(
         }
     }
 
+    /**
+     * The body of a form the page has just posted, so that the same request can be made
+     * again. The WebView hands a download nothing but its address, and a file that only
+     * exists as the answer to a POST is not there under a GET.
+     */
+    private class Post(body: String, contentType: String) {
+        val body: ByteArray = body.toByteArray(Charsets.UTF_8)
+        val contentType: String = contentType.ifEmpty { "application/x-www-form-urlencoded" }
+    }
+
     /** Downloads within this app, so that its network security config applies */
     private fun fetch(
         url: String,
         userAgent: String,
         contentDisposition: String?,
         mimeType: String?,
-        suggestedName: String?
+        suggestedName: String?,
+        posted: Post? = null
     ) {
         toast("Download started...")
         executor.execute {
             var target: Target? = null
             try {
-                val connection = connect(url, userAgent)
+                val connection = connect(url, userAgent, posted)
                 try {
                     val type = (connection.contentType ?: mimeType)?.substringBefore(';')?.trim()
                     val name = (connection.getHeaderField("Content-Disposition") ?: contentDisposition)
@@ -142,8 +163,11 @@ class Downloads(
         }
     }
 
-    private fun connect(url: String, userAgent: String): HttpURLConnection {
+    private fun connect(url: String, userAgent: String, posted: Post?): HttpURLConnection {
         var current = URL(url)
+        // Only the first request repeats the POST; where it is answered with a redirect,
+        // the rules below decide whether the body goes along
+        var send = posted
         repeat(MAX_REDIRECTS) {
             if (current.protocol != "http" && current.protocol != "https") {
                 throw IOException("Unsupported address $current")
@@ -157,6 +181,14 @@ class Downloads(
             CookieManager.getInstance().getCookie(current.toString())?.let {
                 connection.setRequestProperty("Cookie", it)
             }
+            send?.let { body ->
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", body.contentType)
+                // Nothing here needs the body twice, and a download may well be a long one
+                connection.setFixedLengthStreamingMode(body.body.size)
+                connection.outputStream.use { it.write(body.body) }
+            }
             val status = connection.responseCode
             when (status) {
                 in 200..299 -> return connection
@@ -164,6 +196,9 @@ class Downloads(
                     val location = connection.getHeaderField("Location")
                     connection.disconnect()
                     current = URL(current, location ?: throw IOException("HTTP $status without Location"))
+                    // What every browser does with a redirected POST: 307 and 308 ask for the
+                    // same request at another address, the older three for a plain GET
+                    if (status != 307 && status != 308) send = null
                 }
                 else -> {
                     connection.disconnect()
@@ -298,6 +333,7 @@ class Downloads(
   var CHUNK = 1024 * 1024;
   var names = Object.create(null);
   var blobs = Object.create(null);
+  var posts = Object.create(null);
 
   // The app only learns the URL of a download, so remember the file name its link suggests
   function remember(link) {
@@ -320,6 +356,38 @@ class Downloads(
     return dispatchEvent.apply(this, arguments);
   };
 
+  // A file a page posts a form for is handed to the app as an address alone, and asking
+  // for it again with a GET is answered with 405 by every server that only takes the
+  // POST. So the body of each posted form is kept, and the app repeats the request.
+  function posted(form) {
+    try {
+      if (!form || (form.getAttribute('method') || '').toLowerCase() !== 'post') return;
+      var encoding = (form.getAttribute('enctype') || '').toLowerCase();
+      // Only a form encoded the usual way can be repeated from its fields alone, and an
+      // upload - the other encoding - is not what a download comes from
+      if (encoding && encoding.indexOf('urlencoded') < 0) return;
+      var url = new URL(form.getAttribute('action') || '', location.href).href;
+      var body = new URLSearchParams(new FormData(form)).toString();
+      posts[url] = body;
+      // The download follows the form at once; what arrives much later is another page's
+      setTimeout(function () { if (posts[url] === body) delete posts[url]; }, 60000);
+    } catch (e) {}
+  }
+  document.addEventListener('submit', function (event) { posted(event.target); }, true);
+  // A form posted from a script raises no submit event, so its own ways in are taken too
+  var submit = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () {
+    posted(this);
+    return submit.apply(this, arguments);
+  };
+  var requestSubmit = HTMLFormElement.prototype.requestSubmit;
+  if (requestSubmit) {
+    HTMLFormElement.prototype.requestSubmit = function () {
+      posted(this);
+      return requestSubmit.apply(this, arguments);
+    };
+  }
+
   // Pages usually revoke a blob URL right after clicking its download link, before the
   // download has reached the app. So keep hold of the blob itself for a while.
   var createObjectURL = URL.createObjectURL;
@@ -335,8 +403,13 @@ class Downloads(
   };
 
   ${HELPER} = {
-    suggestedName: function (url) {
-      return names[url] || null;
+    /** What the app has to know about a download besides its address */
+    download: function (url) {
+      var body = posts[url];
+      return {
+        name: names[url] || null,
+        post: typeof body === 'string' ? { body: body, type: 'application/x-www-form-urlencoded' } : null
+      };
     },
     send: function (url, id) {
       var bridge = window.${BRIDGE};
@@ -458,7 +531,7 @@ internal fun safeFileName(name: String): String =
  * MediaStore appends another extension when the MIME type doesn't match the file name,
  * and servers often just send application/octet-stream - so the extension wins.
  */
-private fun mimeTypeFor(fileName: String, mimeType: String?): String =
+internal fun mimeTypeFor(fileName: String, mimeType: String?): String =
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(fileName.substringAfterLast('.', "").lowercase())
         ?: mimeType?.substringBefore(';')?.trim()?.lowercase()?.ifEmpty { null }
         ?: "application/octet-stream"
